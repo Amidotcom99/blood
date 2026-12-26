@@ -648,3 +648,39 @@ test "normalize_raw_ident_path strips valid r# segments and preserves malformed 
         assert dir_res is .Ok(.Build { entry: "app.main", out: dir_out, .. }) && (dir_out == "app" || dir_out == "app.exe")
     }
 }
+
+test "map path operands resolve against the caller directory and workspace root" {
+    let flavor = std.path.host_flavor()
+    let root = if flavor is .Windows { "C:/repo" } else { "/repo" }
+    let cwd = "$root/src/sub_a"
+    // Relative and `..` operands from a subdirectory become workspace-root-relative.
+    assert k2_scope_path_under(root, cwd, "a.blood") == "src/sub_a/a.blood"
+    assert k2_scope_path_under(root, cwd, "../sub_b") == "src/sub_b"
+    assert k2_scope_path_under(root, cwd, "..") == "src"
+    // `.` scopes to the caller's directory, never the whole workspace.
+    assert k2_scope_path_under(root, cwd, ".") == "src/sub_a"
+    assert k2_scope_path_under(root, root, ".") == "."
+    // Absolute operands under the root strip the root prefix, folding Windows drive case.
+    assert k2_scope_path_under(root, cwd, "$root/src/sub_a/a.blood") == "src/sub_a/a.blood"
+    assert k2_scope_path_under(root, cwd, root) == "."
+    if flavor is .Windows {
+        assert k2_scope_path_under(root, cwd, "c:/repo/src/sub_b/b.blood") == "src/sub_b/b.blood"
+        assert k2_scope_path_under(root, cwd, "c:\\repo\\src\\sub_b") == "src/sub_b"
+    }
+    // Bare words stay for package/namespace resolution; paths leaving the root pass through.
+    assert k2_scope_path_under(root, cwd, "tsb_check") == "tsb_check"
+    assert k2_scope_path_under(root, cwd, "std") == "std"
+    assert k2_scope_path_under(root, cwd, "../../outside") == "outside"
+    assert k2_scope_path_under(root, cwd, "../../../outside") == "../../../outside"
+    // The resolved operands select only the caller's rows from the definition index.
+    let defs: Vec<K2Def> = [
+        map_scope_row("demo", "demo.sub_a", "alpha", "src/sub_a/a.blood"),
+        map_scope_row("demo", "demo.sub_b", "beta", "src/sub_b/b.blood")
+    ]
+    let dot = k2_scope_paths(defs, [k2_scope_path_under(root, cwd, ".")])
+    assert dot.paths == ["src/sub_a"] && dot.missing.len() == 0
+    let sibling = k2_scope_paths(defs, [k2_scope_path_under(root, cwd, "../sub_b")])
+    assert sibling.paths == ["src/sub_b"] && sibling.missing.len() == 0
+    let file = k2_scope_paths(defs, [k2_scope_path_under(root, cwd, "a.blood")])
+    assert file.paths == ["src/sub_a/a.blood"] && file.missing.len() == 0
+}

@@ -677,6 +677,16 @@ fn k2_scope_is_bare(p: str) -> bool {
     p != "" && !p.contains("/") && !p.contains("\\") && !p.contains(".") && !p.starts_with("~") && !p.contains("*")
 }
 
+/// A `map` path operand as the store spells its rows: filesystem paths resolve from `cwd` under
+/// `root` (so `.`, `..`, `../sub`, `a.blood` and absolute paths under the checkout become
+/// workspace-root-relative), while bare words pass through for package and namespace resolution.
+priv fn k2_scope_path_under(root: str, cwd: str, p: str) -> str {
+    if k2_scope_is_bare(p) { return p.clone() }
+    if qv2_rel_under(std.path.host_flavor(), root, cwd, p) is .Some(value) { return value }
+    if root != "" && root != "." && qv2_path_key(p) == qv2_path_key(root) { return "." }
+    cli_rel_to_root(root, p)
+}
+
 /// Resolve `map` locations. A bare word that already prefixes some row's file stays a directory, as
 /// before. Otherwise, as in `blood check NAME`, a package of that name wins over a namespace (`w` or
 /// `w.*`); either becomes the narrowest location covering exactly its files (`k2_scope_cover`), so
@@ -796,7 +806,9 @@ priv fn k2_scope_read(read: K2Read, paths: Vec<str>, patterns: Vec<str>, files: 
         }
         scope_in.push(p.clone())
     }
-    let scope = k2_scope_paths(read.defs, scope_in)
+    let cwd = blood.drive_core.call_cwd() ?? "."
+    let rooted: Vec<str> = [k2_scope_path_under(read.root, cwd, p) for p in scope_in]
+    let scope = k2_scope_paths(read.defs, rooted)
     for d in move kept_existing_dirs { scope.paths.push(move d) }
     let unknown = k2_scope_unknown(read.root, scope)
     let kept_paths: Vec<str> = if unknown.len() == 0 { scope.paths } else { [p.clone() for p in scope.paths if !unknown.contains(p)] }
