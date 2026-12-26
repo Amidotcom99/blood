@@ -780,7 +780,7 @@ priv fn exec_pkg_info(start_dir: str, name: str, fmt: blood.diag.RenderFormat) -
                     version: m.manifest.version.clone(),
                     source: PkgSourceJson { kind: "workspace", path: m.dir.clone() },
                     test_only: false,
-                    deps: blood.drive_core.lock_names_sorted([c.name.clone() for c in m.manifest.deps]),
+                    deps: blood.drive_core.lock_names_sorted([pkg_cli_dep_target(members, m.dir, c) for c in m.manifest.deps]),
                     caps: mcaps,
                     allow_ffi: m.manifest.ffi is Option.Some { .. },
                     allow_callbacks: [],
@@ -807,10 +807,10 @@ priv fn exec_pkg_info(start_dir: str, name: str, fmt: blood.diag.RenderFormat) -
         }
         if info.cached {
             out.push("  cached: ${info.cache_path}\n")
-            if info.src != "" { out.push("  src: ${info.src}\n") }
-            if info.entry != "" { out.push("  entry: ${info.entry}\n") }
-            if info.ffi_summary != "" { out.push("  ffi: ${info.ffi_summary}\n") }
         }
+        if info.src != "" { out.push("  src: ${info.src}\n") }
+        if info.entry != "" { out.push("  entry: ${info.entry}\n") }
+        if info.ffi_summary != "" { out.push("  ffi: ${info.ffi_summary}\n") }
         let doc: Option<blood.diag.HumanDoc> = if fmt is .Tty { .Some(build_pkg_info_doc(info)) } else { .None }
         blood.diag.Rendered { text: out, code: 0, doc }
     } catch {
